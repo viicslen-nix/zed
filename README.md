@@ -10,114 +10,69 @@
 
 </div>
 
-> [!NOTE]
-> This is a subflake of [viicslen-nix/nixos](https://github.com/viicslen-nix/nixos).
-> The Home Manager module assumes that repo's conventions (see
-> [Requirements](#requirements)), so it is not a drop-in module for other configs.
+Zed built from upstream `main`, a Zed extension for
+[phpantom_lsp](https://github.com/AJenbo/phpantom_lsp), and a Home Manager
+module with my settings. A subflake of
+[viicslen-nix/nixos](https://github.com/viicslen-nix/nixos), but the module
+needs only home-manager.
 
-## Outputs
-
-| Output | Description |
-| --- | --- |
-| `packages.<system>.default` | Zed built from [`zed-industries/zed`](https://github.com/zed-industries/zed) `main` |
-| `packages.<system>.zed-editor` | Same as `default` |
-| `packages.<system>.phpantom-zed-extension` | Zed extension for [phpantom_lsp](https://github.com/AJenbo/phpantom_lsp), built with `buildZedRustExtension` |
-| `overlays.default` | `nix-zed-extensions` overlay, plus `zed` and `phpantom-zed-extension` |
-| `overlays.zed-extensions` | The [`nix-zed-extensions`](https://github.com/DuskSystems/nix-zed-extensions) overlay alone |
-| `homeManagerModules.default` | `modules.programs.zed`, plus the `nix-zed-extensions` HM module |
-| `homeManagerModules.zed` | Alias of `default` |
-| `homeManagerModules.zed-extensions` | The `nix-zed-extensions` HM module alone |
-| `formatter.<system>` | treefmt: deadnix, statix, alejandra |
-| `checks.<system>.{treefmt,statix}` | Formatting check, and a `statix check` gate |
-
-Systems: `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin`.
-
-## Usage
+## Use it
 
 ```nix
 {
-  inputs.zed = {
-    url = "github:viicslen-nix/zed";
-    inputs.nixpkgs.follows = "nixpkgs";
-    inputs.packages.follows = "packages";
-  };
-}
-```
-
-Import the module into Home Manager and enable it:
-
-```nix
-{
-  home-manager.sharedModules = [inputs.zed.homeManagerModules.default];
-
-  home-manager.users.<name>.modules.programs.zed = {
+  inputs.zed.url = "github:viicslen-nix/zed";
+  # home-manager:
+  imports = [inputs.zed.homeManagerModules.default];
+  modules.programs.zed = {
     enable = true;
     phpantom.enable = true; # optional
   };
 }
 ```
 
-## Home Manager module
-
-| Option | Default | Effect |
-| --- | --- | --- |
-| `modules.programs.zed.enable` | `false` | Enables `programs.zed-editor` with the settings in [`config/settings.json`](config/settings.json) |
-| `modules.programs.zed.phpantom.enable` | `false` | Adds the `phpantom-lsp` binary and Zed extension, and makes it the first PHP language server |
-
-When enabled, the module:
-
-- seeds `userSettings` from `config/settings.json` (vim mode, JetBrains keymap,
-  inlay hints, telemetry off, ACP agent servers, …), with
-  `mutableUserSettings` / `mutableUserKeymaps` on, so in-editor edits survive;
-- turns on `enableMcpIntegration` and adds a Rust toolchain (`rustc`, `cargo`,
-  `cargo-wasi`, `rustup`) to `extraPackages` for building dev extensions;
-- installs a `zed` command that runs `zeditor` from `PATH`, so it goes through
-  home-manager's wrapper and sees `extraPackages`;
-- adds the `Zed` config directory to `modules.functionality.impermanence`
-  when that module's `autoPersistence` is on.
-
-The editor package itself is left at home-manager's default (`pkgs.zed-editor`).
-
-### Requirements
-
-None beyond home-manager. The module reads this flake's own inputs (as
-`zedInputs`), so the consumer can name the input anything:
-
-| Source | Used for |
+| Option | Effect |
 | --- | --- |
-| `packages` input | `php.phpantom-lsp` (only with `phpantom.enable`) |
-| this flake's `packages` | `phpantom-zed-extension` (only with `phpantom.enable`) |
-| `modules.functionality.impermanence` | Persists `~/.config/Zed` when the consumer declares that option and enables auto-persistence; skipped otherwise |
+| `enable` | Zed with [`config/settings.json`](config/settings.json) (vim mode, JetBrains keymap, no telemetry); in-editor edits survive |
+| `phpantom.enable` | phpantom LSP and its extension, first PHP server |
 
-## Development
+`enable` also:
+
+- turns on MCP integration and adds a Rust toolchain for dev extensions;
+- adds a `zed` command that runs `zeditor` through home-manager's wrapper;
+- persists `~/.config/Zed` when `modules.functionality.impermanence` auto-persists.
+
+The editor stays home-manager's `pkgs.zed-editor`, not this flake's build.
+
+<details>
+<summary><b>All outputs</b></summary>
+
+| Output | What |
+| --- | --- |
+| `packages.<system>.default` / `.zed-editor` | Zed from upstream `main` |
+| `packages.<system>.phpantom-zed-extension` | The phpantom extension |
+| `overlays.default` | Both packages, plus [`nix-zed-extensions`](https://github.com/DuskSystems/nix-zed-extensions) |
+| `homeManagerModules.default` / `.zed` | The module, plus `nix-zed-extensions`' |
+| `overlays.zed-extensions` / `homeManagerModules.zed-extensions` | `nix-zed-extensions` alone |
+| `formatter`, `checks` | treefmt, statix |
+
+Systems: `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin`.
+
+</details>
+
+<details>
+<summary><b>Bumping phpantom</b></summary>
+
+`version` is a literal in `flake.nix`, and `extensions/phpantom/Cargo.lock`
+is both the build's lockfile and the one installed into the source. After
+`nix flake update phpantom-lsp-src`, regenerate that lockfile from the new
+revision's `zed-extension/` and bump `version`.
+
+</details>
+
+## Working on it
 
 ```bash
-nix fmt              # deadnix → statix → alejandra, via treefmt
-nix flake check      # formatting + statix check
+nix fmt           # deadnix, statix, alejandra
+nix flake check
 nix build .#phpantom-zed-extension
 ```
-
-<details>
-<summary>Layout</summary>
-
-```text
-.
-├── flake.nix                     # inputs, packages, overlays, HM module exports
-├── treefmt.nix                   # formatter config
-├── hmModules/default.nix         # modules.programs.zed
-├── config/settings.json          # base Zed settings
-└── extensions/phpantom/Cargo.lock  # lockfile for the phpantom extension build
-```
-
-</details>
-
-<details>
-<summary>Bumping phpantom</summary>
-
-`phpantom-lsp-src` is a non-flake input. The build uses
-`extensions/phpantom/Cargo.lock` both as `cargoLock.lockFile` and as the
-`Cargo.lock` installed into the source's `zed-extension/`, and `version` is a
-literal in `flake.nix`. After `nix flake update phpantom-lsp-src`, refresh the
-lockfile against that revision's `zed-extension/` and bump `version` to match.
-
-</details>
